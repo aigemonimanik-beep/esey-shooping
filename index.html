@@ -298,10 +298,10 @@ function loadMyOrders(){if(!myOrders.length)return Promise.resolve([]);
 var STATUS_BN={pending:"⏳ পেন্ডিং",confirmed:"✅ অ্যাপ্রুভ হয়েছে",shipped:"🚚 ডেলিভারি দেওয়া হয়েছে",delivered:"🎉 ডেলিভারি সম্পন্ন",cancelled:"❌ রিজেক্ট হয়েছে"};
 function queueNotif(o){var names=(o.items||[]).map(function(i){return i.name+" ×"+i.qty}).join(", ");
  var title="",body="";
- if(o.status==="confirmed"){title="✅ আপনার অর্ডার অ্যাপ্রুভ/কনফার্ম হয়েছে ভাই";body=names+" — অর্ডার নম্বর "+o.no+"। শীঘ্রই ডেলিভারি দেওয়া হবে।"}
- else if(o.status==="shipped"){title="🚚 আপনার প্রোডাক্ট ডেলিভারি দেওয়া হয়েছে";body=names+" — অর্ডার নম্বর "+o.no+"। ডেলিভারি ম্যানের কল পেলে ফোনটা ধরবেন ভাই।"}
- else if(o.status==="delivered"){title="🎉 ডেলিভারি সম্পন্ন হয়েছে ভাই";body=names+" — অর্ডার নম্বর "+o.no+"। এই অর্ডারটা এখন 📁 পুরাতন হিস্ট্রিতে রাখা হয়েছে।"}
- else if(o.status==="cancelled"){title="❌ আপনার অর্ডার রিজেক্ট হয়েছে ভাই";body=names+" — অর্ডার নম্বর "+o.no+"। কোনো সমস্যা হলে সাপোর্টে যোগাযোগ করুন ভাই।"}
+ if(o.status==="confirmed"){title="✅ আপনার অর্ডার অ্যাপ্রুভ/কনফার্ম হয়েছে ভাই";body=names+" — অর্ডার নম্বর "+o.no+"। 🚚 "+(o.deliveryText||"শীঘ্রই ডেলিভারি দেওয়া হবে।")}
+ else if(o.status==="shipped"){title="🚚 আপনার প্রোডাক্ট ডেলিভারি দেওয়া হয়েছে";body=names+" — অর্ডার নম্বর "+o.no+"। 🚚 "+(o.deliveryText||"ডেলিভারি ম্যানের কল পেলে ফোনটা ধরবেন ভাই।")}
+ else if(o.status==="delivered"){title="🎉 ডেলিভারি সম্পন্ন হয়েছে ভাই";body=names+" — অর্ডার নম্বর "+o.no+"। "+(o.deliveredText||"আপনার প্রোডাক্টটা জায়গামতো পৌঁছে গেছে ভাই।")+" এই অর্ডারটা এখন 📁 পুরাতন হিস্ট্রিতে রাখা হয়েছে।"}
+ else if(o.status==="cancelled"){title="❌ আপনার অর্ডার রিজেক্ট হয়েছে ভাই";body=names+" — অর্ডার নম্বর "+o.no+"। ❌ কারণ: "+(o.rejectReason||"দুঃখিত ভাই, এই অর্ডারটা এখন নেওয়া যাচ্ছে না।")+" কোনো সমস্যা হলে সাপোর্টে যোগাযোগ করুন ভাই।"}
  else return;
  unreadNotifs=unreadNotifs.filter(function(n){return !(n.id===o.id&&n.status===o.status)});
  unreadNotifs.unshift({id:o.id,status:o.status,title:title,body:body,at:Date.now()});
@@ -632,6 +632,11 @@ function placeOrder(){saveCheckoutInputs();var name=(checkoutData.name||"").trim
   if(e&&e.message==="dup"){checkoutStep=2;render();alert("ভাই, এই TrxID দিয়ে আগেই অর্ডার হয়ে গেছে। একই TrxID দুইবার ব্যবহার করা যাবে না।")}
   else alert("ভাই, অর্ডারটা যায়নি — ইন্টারনেট ঠিক করে আবার চেষ্টা করুন।")})}
 function val(id){var el=document.getElementById(id);return el?el.value.trim():""}
+function orderMsgHtml(o){var st=o.status||"pending";var msg="";
+ if(st==="cancelled"&&o.rejectReason)msg="❌ <b>রিজেক্টের কারণ:</b> "+esc(o.rejectReason);
+ else if((st==="confirmed"||st==="shipped")&&o.deliveryText)msg="🚚 <b>ডেলিভারির খবর:</b> "+esc(o.deliveryText);
+ else if(st==="delivered"&&o.deliveredText)msg="🎉 "+esc(o.deliveredText);
+ return msg?'<div class="notifcard" style="margin-top:9px"><p>'+msg+'</p></div>':""}
 function orderCard(o,isAdminView){var st=o.status||"pending";
  var steps=[["pending","পেন্ডিং"],["confirmed","কনফার্ম"],["shipped","ডেলিভারি দেওয়া"],["delivered","সম্পন্ন"]];
  var idx=steps.map(function(s){return s[0]}).indexOf(st);
@@ -644,6 +649,7 @@ function orderCard(o,isAdminView){var st=o.status||"pending";
  '<div class="muted">💳 '+(!o.pay?"পেমেন্ট":o.pay.method==="cod"?"ক্যাশ অন ডেলিভারি":esc(o.pay.methodName||o.pay.method)+" • "+(o.pay.method==="binance"?"TxID: ":"TrxID: ")+esc(o.pay.trx||"")+" • পাঠিয়েছেন "+(o.pay.method==="binance"?Number(o.pay.amount||0).toFixed(2)+" USDT":tk(o.pay.amount)))+'</div>'+
  (isAdminView?'<div class="muted" style="margin-top:6px">👤 '+esc(o.customer.name)+' • 📱 '+esc(o.customer.mobile)+'<br>📍 '+esc(o.customer.district)+', '+esc(o.customer.upazila)+' — '+esc(o.customer.address)+'</div>'+
  (o.pay&&o.pay.shot?'<img class="shot" src="'+o.pay.shot+'" alt="পেমেন্ট স্ক্রিনশট">':''):'')+
+ orderMsgHtml(o)+
  (st!=="cancelled"?'<div class="steps">'+steps.map(function(s,i){
    return '<div class="'+(i<=idx?'done':'')+'"><i></i>'+s[1]+'</div>'}).join("")+'</div>':'')+
  (!isAdminView&&st==="delivered"?rateHtml(o):'')+
