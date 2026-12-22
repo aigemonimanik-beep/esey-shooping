@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>👑 অ্যাডমিন প্যানেল</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#fff7ed;margin:0;padding:20px}
+.card{max-width:420px;margin:40px auto;background:#fff;border-radius:18px;padding:24px;box-shadow:0 4px 24px rgba(0,0,0,.12)}
+h2{margin:0 0 8px} p{color:#555;line-height:1.6}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input{width:100%;box-sizing:border-box;padding:14px;margin:4px 0;border:2px solid #fed7aa;border-radius:12px;font-size:16px}
+button{width:100%;padding:15px;border:0;border-radius:12px;background:#f97316;color:#fff;font-size:17px;font-weight:700;cursor:pointer;margin-top:14px}
+button.gray{background:#ececf0;color:#333;font-size:15px;padding:12px}
+.err{color:#dc2626;min-height:22px;font-weight:700}
+</style></head><body>
+<div class="card" id="box"></div>
+<script>
+var LS="mnshop_gh_admin_v2", SHOP_NS="mnshop-743fecff";
+function b64(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf)))}
+function ub64(s){var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
+function normNum(v){var d=String(v||"").replace(/\D/g,"");
+ if(d.length===13&&d.indexOf("880")===0)d="0"+d.slice(3);
+ if(d.length===10&&d.charAt(0)==="1")d="0"+d;return d}
+function validNum(d){return /^01[3-9]\d{8}$/.test(d)}
+function hexOf(buf){return Array.from(new Uint8Array(buf)).map(function(x){
+ return x.toString(16).padStart(2,"0")}).join("")}
+function bytesOfHex(h){var a=new Uint8Array(h.length/2);
+ for(var i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a}
+async function keyFrom(cred,salt){
+ var km=await crypto.subtle.importKey("raw",new TextEncoder().encode(cred),"PBKDF2",false,["deriveKey"]);
+ return crypto.subtle.deriveKey({name:"PBKDF2",salt:salt,iterations:150000,hash:"SHA-256"},km,
+  {name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function enc(cred,text){
+ var salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ var k=await keyFrom(cred,salt);
+ var ct=await crypto.subtle.encrypt({name:"AES-GCM",iv:iv},k,new TextEncoder().encode(text));
+ return JSON.stringify({s:b64(salt),i:b64(iv),c:b64(ct)})}
+async function dec(cred,stored){
+ var o=JSON.parse(stored),k=await keyFrom(cred,ub64(o.s));
+ var pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:ub64(o.i)},k,ub64(o.c));
+ return new TextDecoder().decode(pt)}
+/* Same number+password as the Surge admin: verify against backend hash. */
+async function verifySameLogin(num,pw){
+ var r=await fetch("https://mantledb.sh/v2/"+SHOP_NS+"/shop");
+ var cat=await r.json();
+ var a=cat&&cat.settings&&cat.settings.adminAuth;
+ if(!a||!a.hash||!a.salt)return "unset";
+ var km=await crypto.subtle.importKey("raw",
+  new TextEncoder().encode(normNum(num)+"|"+pw),"PBKDF2",false,["deriveBits"]);
+ var bits=await crypto.subtle.deriveBits(
+  {name:"PBKDF2",salt:bytesOfHex(a.salt),iterations:a.iters||150000,hash:"SHA-256"},km,256);
+ return hexOf(bits)===a.hash?"ok":"wrong"}
+var box=document.getElementById("box"),saved=localStorage.getItem(LS);
+function err(t){document.getElementById("e").textContent=t}
+if(!saved){
+ box.innerHTML="<h2>👑 অ্যাডমিন প্যানেল সেটআপ</h2>"+
+ "<p>ভাই, প্রথমবার এই ফোনে সেটআপ করুন। <b>আগে গোপন অ্যাডমিন লিংকে</b> মোবাইল নম্বর + পাসওয়ার্ড বসিয়ে নিন, তারপর এখানে <b>একই নম্বর আর একই পাসওয়ার্ড</b> বসান, আর গোপন অ্যাডমিন লিংকটা একবার বসিয়ে দিন। এরপর থেকে শুধু নম্বর + পাসওয়ার্ড দিলেই অ্যাডমিন প্যানেল খুলবে। গোপন লিংকটা এই ফোনেই তালা মেরে রাখা হবে, GitHub-এ যাবে না।</p>"+
+ "<label>📱 মোবাইল নম্বর</label><input id=num type=tel inputmode=tel autocomplete=username placeholder='01XXXXXXXXX'>"+
+ "<label>🔑 পাসওয়ার্ড</label><input id=pw type=password autocomplete=current-password placeholder='পাসওয়ার্ড বসান'>"+
+ "<label>🔑 পাসওয়ার্ড আবার বসান</label><input id=pw2 type=password autocomplete=current-password placeholder='একই পাসওয়ার্ড আবার বসান'>"+
+ "<label>🔗 গোপন অ্যাডমিন লিংক</label><input id=link type=url placeholder='গোপন অ্যাডমিন লিংক বসান'>"+
+ "<div class=err id=e></div><button id=go>💾 সেভ করে অ্যাডমিন প্যানেল খুলুন</button>";
+ document.getElementById("go").onclick=async function(){
+  var num=normNum(document.getElementById("num").value),
+      pw=document.getElementById("pw").value,pw2=document.getElementById("pw2").value,
+      link=document.getElementById("link").value.trim();
+  if(!validNum(num)){err("ভাই, ঠিক মোবাইল নম্বরটা বসান — 01 দিয়ে শুরু ১১ সংখ্যার নম্বর।");return}
+  if(pw.length<6){err("ভাই, পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের দিন।");return}
+  if(pw!==pw2){err("ভাই, দুইবারের পাসওয়ার্ড মেলেনি।");return}
+  if(!/^https:\/\/.+/.test(link)){err("ভাই, ঠিক গোপন অ্যাডমিন লিংকটা বসান।");return}
+  err("⏳ যাচাই হচ্ছে ভাই…");
+  var v;try{v=await verifySameLogin(num,pw)}catch(_){v="net"}
+  if(v==="unset"){err("ভাই, আগে গোপন অ্যাডমিন লিংকে ঢুকে নম্বর + পাসওয়ার্ড বসিয়ে নিন, তারপর এখানে একই নম্বর-পাসওয়ার্ড বসান।");return}
+  if(v==="wrong"){err("❌ ভাই, এই নম্বর-পাসওয়ার্ড গোপন অ্যাডমিন লিংকেরটার সঙ্গে মেলেনি — একই নম্বর আর একই পাসওয়ার্ড বসান।");return}
+  if(v!=="ok"){err("⚠️ ইন্টারনেটে সমস্যা ভাই — আবার চেষ্টা করুন।");return}
+  localStorage.setItem(LS,await enc(num+"|"+pw,link));location.href=link};
+}else{
+ box.innerHTML="<h2>👑 অ্যাডমিন প্যানেল</h2>"+
+ "<p>ভাই, আপনার মোবাইল নম্বর আর পাসওয়ার্ড দিন — গোপন অ্যাডমিন লিংকের একই নম্বর-পাসওয়ার্ড।</p>"+
+ "<label>📱 মোবাইল নম্বর</label><input id=num type=tel inputmode=tel autocomplete=username placeholder='01XXXXXXXXX'>"+
+ "<label>🔑 পাসওয়ার্ড</label><input id=pw type=password autocomplete=current-password placeholder='পাসওয়ার্ড দিন'>"+
+ "<div class=err id=e></div><button id=go>🔓 লগইন করে অ্যাডমিন প্যানেল খুলুন</button>"+
+ "<button class=gray id=out>🚪 লগ আউট / এই ফোনের সেটআপ মুছুন</button>"+
+ "<p style='font-size:13px'>পাসওয়ার্ড ভুলে গেলে ভাই, আমাকে (Muse-কে) বলুন — আমি লগইন রিসেট করে দেবো, তারপর আবার সেটআপ করতে হবে।</p>";
+ var open=async function(){
+  var num=normNum(document.getElementById("num").value),
+      pw=document.getElementById("pw").value;
+  if(!validNum(num)){err("ভাই, ঠিক মোবাইল নম্বরটা বসান — 01 দিয়ে শুরু ১১ সংখ্যার নম্বর।");return}
+  if(!pw){err("ভাই, পাসওয়ার্ডটা দিন।");return}
+  err("⏳ যাচাই হচ্ছে ভাই…");
+  var v;try{v=await verifySameLogin(num,pw)}catch(_){v="net"}
+  if(v==="unset"){err("ভাই, অ্যাডমিন লগইন রিসেট করা হয়েছে — নিচের বাটনে সেটআপ মুছে, আগে গোপন অ্যাডমিন লিংকে নতুন নম্বর-পাসওয়ার্ড বসান।");return}
+  if(v==="wrong"){err("❌ ভাই, নম্বর বা পাসওয়ার্ড ভুল হয়েছে — আবার ঠিক করে দিন।");return}
+  if(v!=="ok"){err("⚠️ ইন্টারনেটে সমস্যা ভাই — আবার চেষ্টা করুন।");return}
+  try{location.href=await dec(num+"|"+pw,saved)}
+  catch(_){err("ভাই, এই ফোনের সেটআপ পুরনো — নিচের বাটনে সেটআপ মুছে আবার সেটআপ করুন।")}};
+ document.getElementById("go").onclick=open;
+ document.getElementById("pw").addEventListener("keydown",function(ev){if(ev.key==="Enter")open()});
+ document.getElementById("out").onclick=function(){
+  localStorage.removeItem(LS);location.reload()};
+}
+</script></body></html>
